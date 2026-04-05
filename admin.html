@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CMD Dashboard | لوحة التحكم</title>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <style>
+        :root { --neon-blue: #00f3ff; --dark-bg: #050505; --card-bg: #111; }
+        body { background: var(--dark-bg); color: #fff; font-family: 'Cairo', sans-serif; margin: 0; padding: 20px; }
+        
+        /* شاشة الدخول */
+        #login-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: var(--dark-bg); z-index: 9999; display: flex;
+            flex-direction: column; align-items: center; justify-content: center;
+        }
+        input[type="password"], input[type="text"], textarea, select {
+            background: #1a1a1a; border: 1px solid var(--neon-blue);
+            color: #fff; padding: 12px; border-radius: 10px; width: 100%; margin-bottom: 15px;
+        }
+        .btn-login { background: var(--neon-blue); color: #000; padding: 10px 40px; border: none; border-radius: 10px; font-weight: 900; cursor: pointer; }
+
+        /* اللوحة الأساسية */
+        .admin-container { display: none; max-width: 800px; margin: 0 auto; }
+        .stats-box {
+            display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-bottom: 30px;
+        }
+        .stat-card { background: var(--card-bg); padding: 20px; border-radius: 15px; border-right: 5px solid var(--neon-blue); text-align: center; }
+        .stat-card h3 { margin: 0; color: var(--neon-blue); font-size: 2rem; }
+
+        .form-section { background: var(--card-bg); padding: 25px; border-radius: 20px; border: 1px solid #222; }
+        h2 { border-bottom: 1px solid #222; padding-bottom: 10px; margin-bottom: 20px; color: var(--neon-blue); }
+        
+        .save-btn { background: var(--neon-blue); color: #000; width: 100%; padding: 15px; border: none; border-radius: 12px; font-weight: 900; cursor: pointer; font-size: 1.1rem; }
+        .save-btn:hover { box-shadow: 0 0 20px var(--neon-blue); }
+
+        .item-list { margin-top: 30px; }
+        .list-item { background: #1a1a1a; padding: 10px; margin-bottom: 10px; border-radius: 8px; display: flex; justify-content: space-between; align-items: center; }
+        .delete-btn { color: #ff4444; cursor: pointer; }
+    </style>
+</head>
+<body>
+
+    <!-- أوفرلاي الدخول -->
+    <div id="login-overlay">
+        <i class="fas fa-user-shield" style="font-size: 4rem; color: var(--neon-blue); margin-bottom: 20px;"></i>
+        <h2 style="border:none">ADMIN ACCESS</h2>
+        <input type="password" id="passInput" placeholder="أدخل كلمة السر" style="width: 250px; text-align: center;">
+        <button class="btn-login" onclick="checkPass()">دخول</button>
+    </div>
+
+    <!-- محتوى لوحة التحكم -->
+    <div class="admin-container" id="adminMain">
+        <header style="text-align: center; margin-bottom: 40px;">
+            <h1>لوحة تحكم <span style="color: var(--neon-blue);">CMD</span></h1>
+            <p>أهلاً بك يا بوده، من هنا يمكنك إدارة محتوى الموقع</p>
+        </header>
+
+        <div class="stats-box">
+            <div class="stat-card">
+                <p>إجمالي الزيارات</p>
+                <h3 id="totalVisits">0</h3>
+            </div>
+            <div class="stat-card">
+                <p>عدد الأدوات</p>
+                <h3 id="totalItems">0</h3>
+            </div>
+        </div>
+
+        <div class="form-section">
+            <h2><i class="fas fa-plus-circle"></i> إضافة محتوى جديد</h2>
+            <select id="itemCat">
+                <option value="bots">قسم البوتات</option>
+                <option value="sites">قسم المواقع</option>
+                <option value="tools">قسم الأدوات</option>
+            </select>
+            <input type="text" id="itemTitle" placeholder="عنوان الأداة / البوت">
+            <textarea id="itemDesc" rows="3" placeholder="وصف قصير للأداة..."></textarea>
+            <input type="text" id="itemTut" placeholder="رابط شرح اليوتيوب">
+            <input type="text" id="itemUrl" placeholder="رابط التحميل / الانتقال">
+            <button class="save-btn" onclick="saveData()">نشر الآن في الموقع 🚀</button>
+        </div>
+
+        <div class="item-list" id="recentItems">
+            <h2>الأدوات المضافة حديثاً</h2>
+            <div id="list-container"></div>
+        </div>
+    </div>
+
+    <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-database-compat.js"></script>
+
+    <script>
+        const firebaseConfig = { databaseURL: "https://cmdboda-default-rtdb.firebaseio.com/" };
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+
+        function checkPass() {
+            const pass = document.getElementById('passInput').value;
+            if(pass === "CMD Boda") {
+                document.getElementById('login-overlay').style.display = 'none';
+                document.getElementById('adminMain').style.display = 'block';
+                loadStats();
+            } else {
+                alert("كلمة سر خاطئة!");
+            }
+        }
+
+        function loadStats() {
+            // جلب الزيارات
+            db.ref('Stats/Total_Visits').on('value', (s) => {
+                document.getElementById('totalVisits').innerText = s.val() || 0;
+            });
+            
+            // عرض قائمة بسيطة للتأكيد
+            db.ref('Content').on('value', (s) => {
+                const data = s.val();
+                let count = 0;
+                const list = document.getElementById('list-container');
+                list.innerHTML = '';
+                if(data) {
+                    for(let cat in data) {
+                        for(let id in data[cat]) {
+                            count++;
+                            list.innerHTML += `
+                                <div class="list-item">
+                                    <span>${data[cat][id].title} (${cat})</span>
+                                    <i class="fas fa-trash delete-btn" onclick="deleteItem('${cat}', '${id}')"></i>
+                                </div>
+                            `;
+                        }
+                    }
+                }
+                document.getElementById('totalItems').innerText = count;
+            });
+        }
+
+        function saveData() {
+            const cat = document.getElementById('itemCat').value;
+            const title = document.getElementById('itemTitle').value;
+            const desc = document.getElementById('itemDesc').value;
+            const tut = document.getElementById('itemTut').value;
+            const url = document.getElementById('itemUrl').value;
+
+            if(!title || !url) return alert("املا البيانات!");
+
+            const newPostRef = db.ref('Content/' + cat).push();
+            newPostRef.set({
+                title: title,
+                description: desc,
+                tutorial_url: tut,
+                tool_url: url
+            }).then(() => {
+                alert("تم النشر بنجاح!");
+                document.getElementById('itemTitle').value = '';
+                document.getElementById('itemDesc').value = '';
+                document.getElementById('itemTut').value = '';
+                document.getElementById('itemUrl').value = '';
+            });
+        }
+
+        function deleteItem(cat, id) {
+            if(confirm("هل تريد حذف هذه الأداة نهائياً؟")) {
+                db.ref('Content/' + cat + '/' + id).remove();
+            }
+        }
+    </script>
+</body>
+</html>
